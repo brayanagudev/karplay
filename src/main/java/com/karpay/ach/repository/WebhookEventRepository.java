@@ -1,0 +1,11 @@
+package com.karpay.ach.repository;
+
+import com.karpay.ach.domain.WebhookEvent;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.UUID;
+
+public interface WebhookEventRepository extends JpaRepository<WebhookEvent, UUID> {
+
+    boolean existsByReferenceAndStatus(String reference, String status);
+}

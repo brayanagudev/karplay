@@ -1,0 +1,45 @@
+meta {
+  name: Create Validation (Duplicate - Idempotent Replay)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validations
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{fintechToken}}
+  Idempotency-Key: {{idempotencyKey}}
+}
+
+body {
+  {
+    "customerDocument": "{{customerDocument}}",
+    "bankCode": "{{bankCode}}",
+    "accountType": "{{accountType}}",
+    "accountNumber": "{{accountNumber}}"
+  }
+}
+
+tests {
+  test("Status code is 200 (replay, not a new resource)", function() {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Returns the same validationId as the original request", function() {
+    expect(res.body.validationId).to.equal(bru.getEnvVar('validationId'));
+  });
+}
+
+docs {
+  Sends the exact same request (same Idempotency-Key) as "Create Validation" to prove Part 3:
+  no second row is created, the original validation is returned instead with 200 (not 201).
+
+  Prerequisites:
+  - Run "Create Validation" immediately before this one (it generates a fresh
+    {{idempotencyKey}} per run and this request intentionally reuses it).
+}

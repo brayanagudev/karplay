@@ -1,0 +1,83 @@
+meta {
+  name: Create Validation
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validations
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{fintechToken}}
+  Idempotency-Key: {{idempotencyKey}}
+}
+
+body {
+  {
+    "customerDocument": "{{customerDocument}}",
+    "bankCode": "{{bankCode}}",
+    "accountType": "{{accountType}}",
+    "accountNumber": "{{accountNumber}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getEnvVar('fintechToken')) {
+    console.error('fintechToken is not set: run "Login as Fintech" first, and make sure the ' +
+      '"karpay-ach-local" environment is selected in the top-right dropdown (otherwise {{fintechToken}} ' +
+      'is sent as literal, unresolved text and the server responds 403).');
+  }
+
+  // A fresh key each run so re-running the whole collection always gets a 201 here
+  // (a stale, reused key would make the server treat this as a replay and return 200 instead).
+  const freshKey = `bruno-demo-${Date.now()}`;
+  bru.setEnvVar('idempotencyKey', freshKey);
+}
+
+script:post-response {
+  if (res.body && res.body.validationId) {
+    bru.setEnvVar('validationId', res.body.validationId);
+    bru.setEnvVar('achReference', res.body.achReference);
+    console.log(`Created validation ${res.body.validationId} (status: ${res.body.status})`);
+  }
+}
+
+tests {
+  test("Status code is 201 (newly created)", function() {
+    expect(res.status).to.equal(201);
+  });
+
+  test("Response has validationId and status", function() {
+    expect(res.body).to.have.property('validationId');
+    expect(res.body).to.have.property('status');
+    expect(res.body.status).to.be.oneOf(['PROCESSING', 'FAILED']);
+  });
+
+  test("ACH reference was assigned when submission succeeded", function() {
+    if (res.body.status === 'PROCESSING') {
+      expect(res.body.achReference).to.exist;
+    }
+  });
+}
+
+docs {
+  Creates a new ACH bank account validation request (Part 2 + Part 4).
+
+  Prerequisites:
+  - Run "Login as Fintech" first to populate {{fintechToken}}.
+
+  The Idempotency-Key header ({{idempotencyKey}}, from the environment) protects against
+  accidental double submission - see "Create Validation (Duplicate)" for the idempotent replay.
+
+  Stores:
+  - {{validationId}} - used by the GET and webhook requests below.
+  - {{achReference}} - the (simulated) ACH reference, used to sign the webhook callback.
+
+  The built-in ACH simulator will asynchronously call back /api/v1/webhooks/ach 2-5s after this
+  request, flipping the status to APPROVED/DECLINED on its own - you don't have to trigger it
+  manually. The "Simulate ACH Webhook" requests in the webhooks folder let you do it deterministically.
+}

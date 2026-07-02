@@ -1,0 +1,50 @@
+meta {
+  name: Login as Auditor
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body {
+  {
+    "username": "{{auditorUsername}}",
+    "password": "Auditor#2026"
+  }
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.accessToken) {
+    bru.setEnvVar('auditorToken', res.body.accessToken);
+    if (bru.getEnvVar('auditorToken')) {
+      console.log('Stored auditorToken');
+    } else {
+      console.error('auditorToken did NOT persist. Is an environment selected in the top-right dropdown? (must be "karpay-ach-local")');
+    }
+  }
+}
+
+tests {
+  test("Status code is 200", function() {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Response contains an access token", function() {
+    expect(res.body).to.have.property('accessToken');
+  });
+}
+
+docs {
+  Logs in as the seeded AUDITOR demo user.
+
+  Stores:
+  - {{auditorToken}} - JWT with the AUDITOR role, read-only (can GET but not create validations).
+}

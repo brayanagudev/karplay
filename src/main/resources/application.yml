@@ -1,0 +1,144 @@
+spring:
+  application:
+    name: ach-validation-service
+
+  datasource:
+    # 5433, matching the host port docker-compose.yml publishes for postgres (see comment there).
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:karpay_ach}
+    username: ${DB_USER:karpay}
+    password: ${DB_PASSWORD:karpay}
+    hikari:
+      maximum-pool-size: 10
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  kafka:
+    # Port 9094 is the docker-compose Kafka listener meant for host clients (see docker-compose.yml);
+    # 9092 there is only advertised as "kafka:9092", which only resolves inside the compose network.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+    consumer:
+      group-id: ach-validation-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.karpay.ach.events
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: always
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:change-this-super-secret-key-for-karpay-ach-service-min-256-bits}
+      expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+  idempotency:
+    ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
+  ach:
+    base-url: ${ACH_BASE_URL:http://localhost:8080}
+    connect-timeout-ms: 2000
+    response-timeout-ms: 3000
+    webhook-hmac-secret: ${ACH_WEBHOOK_SECRET:change-this-ach-webhook-shared-secret}
+    simulator:
+      min-delay-seconds: 2
+      max-delay-seconds: 5
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      achClient:
+        register-health-indicator: true
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  retry:
+    instances:
+      achClient:
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - java.io.IOException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.reactive.function.client.WebClientRequestException
+
+logging:
+  level:
+    com.karpay.ach: INFO
+    org.springframework.security: WARN
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/${DB_NAME:karpay_ach}
+  data:
+    redis:
+      host: redis
+  kafka:
+    bootstrap-servers: kafka:9092
+app:
+  ach:
+    base-url: http://app:8080
+
+---
+spring:
+  config:
+    activate:
+      on-profile: test
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${spring.embedded.kafka.brokers:localhost:9092}
+app:
+  ach:
+    simulator:
+      min-delay-seconds: 0
+      max-delay-seconds: 1

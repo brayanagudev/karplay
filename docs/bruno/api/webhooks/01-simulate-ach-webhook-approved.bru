@@ -1,0 +1,165 @@
+meta {
+  name: Simulate ACH Webhook (Approved)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/webhooks/ach
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-ACH-Signature: {{webhookSignature}}
+}
+
+body {
+  {{webhookBody}}
+}
+
+script:pre-request {
+  // Pure-JS SHA-256 / HMAC-SHA256 (no external crypto library assumed available in the script
+  // sandbox). Only used to sign this demo payload the same way HmacSignatureService does
+  // server-side (HMAC-SHA256 over the raw body, lowercase hex digest).
+  function sha256(bytes) {
+    const K = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+
+    const msg = bytes.slice();
+    const originalLength = msg.length;
+    msg.push(0x80);
+    while (msg.length % 64 !== 56) msg.push(0);
+
+    const bitLenHi = Math.floor(originalLength * 8 / 0x100000000);
+    const bitLenLo = (originalLength * 8) >>> 0;
+    msg.push((bitLenHi>>>24)&0xff,(bitLenHi>>>16)&0xff,(bitLenHi>>>8)&0xff,bitLenHi&0xff);
+    msg.push((bitLenLo>>>24)&0xff,(bitLenLo>>>16)&0xff,(bitLenLo>>>8)&0xff,bitLenLo&0xff);
+
+    function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+
+    for (let chunkStart = 0; chunkStart < msg.length; chunkStart += 64) {
+      const w = new Array(64).fill(0);
+      for (let i = 0; i < 16; i++) {
+        w[i] = ((msg[chunkStart+i*4]<<24) | (msg[chunkStart+i*4+1]<<16) | (msg[chunkStart+i*4+2]<<8) | (msg[chunkStart+i*4+3])) >>> 0;
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15]>>>3);
+        const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2]>>>10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+
+      let [a,b,c,d,e,f,g,h] = H;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+
+      H = [(H[0]+a)>>>0,(H[1]+b)>>>0,(H[2]+c)>>>0,(H[3]+d)>>>0,(H[4]+e)>>>0,(H[5]+f)>>>0,(H[6]+g)>>>0,(H[7]+h)>>>0];
+    }
+
+    return H.map(x => x.toString(16).padStart(8, '0')).join('');
+  }
+
+  function toBytes(str) {
+    // Payloads here are ASCII-only (JSON structure + alphanumeric reference/status), so a plain
+    // char-code mapping is a correct UTF-8-equivalent byte conversion.
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i) & 0xff);
+    return bytes;
+  }
+
+  function hexToBytes(hex) {
+    const bytes = [];
+    for (let i = 0; i < hex.length; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16));
+    return bytes;
+  }
+
+  function hmacSha256Hex(keyStr, msgStr) {
+    const blockSize = 64;
+    let keyBytes = toBytes(keyStr);
+    if (keyBytes.length > blockSize) keyBytes = hexToBytes(sha256(keyBytes));
+    while (keyBytes.length < blockSize) keyBytes.push(0);
+
+    const oKeyPad = keyBytes.map(b => b ^ 0x5c);
+    const iKeyPad = keyBytes.map(b => b ^ 0x36);
+    const msgBytes = toBytes(msgStr);
+
+    const innerHash = hexToBytes(sha256(iKeyPad.concat(msgBytes)));
+    return sha256(oKeyPad.concat(innerHash));
+  }
+
+  const reference = bru.getEnvVar('achReference');
+  const secret = bru.getEnvVar('achWebhookSecret');
+  const status = 'APPROVED';
+
+  if (!reference || !secret) {
+    console.error(`achReference or achWebhookSecret is not set (achReference=${reference}, ` +
+      `achWebhookSecret=${secret ? 'set' : 'missing'}). Run "Create Validation" first, and make ` +
+      'sure the "karpay-ach-local" environment is selected in the top-right dropdown - otherwise ' +
+      'this request signs and sends a literal "{{achReference}}" placeholder, which the server ' +
+      'will not find (404).');
+  }
+
+  // Compact JSON, no extra whitespace - must byte-match what the server reads as the raw body.
+  const body = `{"reference":"${reference}","status":"${status}"}`;
+  const signature = hmacSha256Hex(secret, body);
+
+  bru.setEnvVar('webhookBody', body);
+  bru.setEnvVar('webhookSignature', signature);
+  bru.setEnvVar('webhookReference', reference);
+  bru.setEnvVar('webhookStatus', status);
+}
+
+tests {
+  test("Status code is 200", function() {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Response body reports the reference and status handled", function() {
+    // `processed` may be true or false here: the built-in ACH simulator can race this manual call
+    // and already have delivered the same reference+status first (see docs) - either is valid.
+    expect(res.body).to.have.property('processed');
+    expect(res.body.reference).to.equal(bru.getEnvVar('achReference'));
+    expect(res.body.status).to.equal('APPROVED');
+  });
+}
+
+docs {
+  Manually simulates the ACH callback (Part 5) so you don't have to wait for the built-in
+  AchSimulatorService's own random 2-5s async callback. Signs the raw JSON body with
+  app.ach.webhook-hmac-secret using a dependency-free pure-JS HMAC-SHA256 implementation, matching
+  HmacSignatureService server-side.
+
+  Prerequisites:
+  - Run "Create Validation" first (within the last few seconds) to populate {{achReference}}.
+
+  Note: because the real ACH simulator is also running in the background for the same
+  validation, there's a small chance its own automatic callback lands first with the opposite
+  status (APPROVED vs DECLINED). If so this call still returns 200 (or is a no-op if the same
+  status), but "Get Validation by Id" may reflect whichever callback the server processed first -
+  that's expected demo behavior, not a webhook idempotency bug.
+
+  Stores:
+  - {{webhookBody}}, {{webhookSignature}}, {{webhookReference}}, {{webhookStatus}} - reused as-is
+    by "Simulate ACH Webhook (Duplicate)" to prove the redelivery is a safe no-op.
+
+  Run "Get Validation by Id" afterwards to see the status become APPROVED.
+}

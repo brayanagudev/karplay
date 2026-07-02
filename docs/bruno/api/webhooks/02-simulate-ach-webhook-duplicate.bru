@@ -1,0 +1,40 @@
+meta {
+  name: Simulate ACH Webhook (Duplicate Redelivery)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/webhooks/ach
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-ACH-Signature: {{webhookSignature}}
+}
+
+body:json {
+  {{webhookBody}}
+}
+
+tests {
+  test("Status code is still 200 for a redelivered event", function() {
+    expect(res.status).to.equal(200);
+  });
+  
+  test("Response body confirms the delivery was ignored as a duplicate", function() {
+    expect(res.body.processed).to.equal(false);
+  });
+}
+
+docs {
+  Part 5 idempotency: resends the exact same body + signature as "Simulate ACH Webhook (Approved)"
+  to prove a redelivered ACH event is a safe no-op (the unique (reference, status) constraint on
+  webhook_events short-circuits reprocessing) instead of erroring or double-applying the state change.
+  
+  Prerequisites:
+  - Run "Simulate ACH Webhook (Approved)" first (this request intentionally reuses its
+    {{webhookBody}} / {{webhookSignature}} verbatim, byte for byte).
+}

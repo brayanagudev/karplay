@@ -1,0 +1,36 @@
+meta {
+  name: ACH Webhook - Invalid Signature
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/webhooks/ach
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-ACH-Signature: 0000000000000000000000000000000000000000000000000000000000000000
+}
+
+body {
+  {"reference":"{{achReference}}","status":"APPROVED"}
+}
+
+tests {
+  test("Status code is 401 Unauthorized", function() {
+    expect(res.status).to.equal(401);
+  });
+}
+
+docs {
+  Sends a well-formed webhook body but with a signature that does not match
+  app.ach.webhook-hmac-secret, to prove AchWebhookController rejects it before touching any data
+  (Part 5 + Part 6: webhook authenticity is enforced even though it's not JWT-protected).
+
+  Prerequisites:
+  - Run "Create Validation" at least once so {{achReference}} is set (any value works here since
+    signature verification happens before the reference is even looked up).
+}

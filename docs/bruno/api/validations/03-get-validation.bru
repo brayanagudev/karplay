@@ -1,0 +1,42 @@
+meta {
+  name: Get Validation by Id
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/validations/{{validationId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{auditorToken}}
+}
+
+script:pre-request {
+  if (!bru.getEnvVar('auditorToken') || !bru.getEnvVar('validationId')) {
+    console.error('auditorToken or validationId is not set: run "Login as Auditor" and "Create Validation" first.');
+  }
+}
+
+tests {
+  test("Status code is 200", function() {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Returns the requested validation", function() {
+    expect(res.body.validationId).to.equal(bru.getEnvVar('validationId'));
+    expect(res.body).to.have.property('status');
+  });
+}
+
+docs {
+  Reads back the validation created earlier. Uses the AUDITOR token on purpose to demonstrate
+  that all three roles (ADMIN/FINTECH/AUDITOR) can read, not just the fintech that created it.
+
+  Prerequisites:
+  - Run "Login as Auditor" and "Create Validation" first.
+
+  Run this again after "Simulate ACH Webhook (Approved)" to see the status flip to APPROVED.
+}

@@ -1,0 +1,40 @@
+meta {
+  name: Get Validation - Not Found
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/validations/c53d81a7-4ecf-4c29-93f6-c2cb7185ddd7
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{fintechToken}}
+}
+
+script:pre-request {
+  if (!bru.getEnvVar('fintechToken')) {
+    console.error('fintechToken is not set: run "Login as Fintech" first.');
+  }
+}
+
+tests {
+  test("Status code is 404", function() {
+    expect(res.status).to.equal(404);
+  });
+  
+  test("Error body follows the standard error shape", function() {
+    expect(res.body).to.have.property('status', 404);
+    expect(res.body).to.have.property('message');
+  });
+}
+
+docs {
+  Queries a syntactically valid but non-existent UUID to verify the 404 + error body shape
+  (GlobalExceptionHandler / ValidationNotFoundException).
+  
+  Prerequisites:
+  - Run "Login as Fintech" first.
+}

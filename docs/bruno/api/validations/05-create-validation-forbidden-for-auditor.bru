@@ -1,0 +1,46 @@
+meta {
+  name: Create Validation - Forbidden for Auditor
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/validations
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{auditorToken}}
+}
+
+body {
+  {
+    "customerDocument": "{{customerDocument}}",
+    "bankCode": "{{bankCode}}",
+    "accountType": "{{accountType}}",
+    "accountNumber": "{{accountNumber}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getEnvVar('auditorToken')) {
+    console.error('auditorToken is not set: run "Login as Auditor" first.');
+  }
+}
+
+tests {
+  test("Status code is 403 Forbidden", function() {
+    expect(res.status).to.equal(403);
+  });
+}
+
+docs {
+  Part 6 (roles): AUDITOR is read-only and must NOT be able to create validations, even though it
+  can authenticate and read them. Confirms @PreAuthorize("hasAnyRole('FINTECH','ADMIN')") on
+  POST /api/v1/validations.
+
+  Prerequisites:
+  - Run "Login as Auditor" first.
+}
